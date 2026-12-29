@@ -846,32 +846,42 @@ def table_hetero():
 
 
 def table_stats():
-    """Seed-level 95% CI of the trait transfer and paired tests (from stats.py)."""
+    """Seed-level 95% CI of the trait transfer and paired tests (from stats.py).
+    p (seeds): paired t-test over the seed means (main test); p (models): Wilcoxon over all models."""
     f = os.path.join(args.src, "table_stats.csv")
     if not os.path.exists(f):
         print(f"-- skip: {f} not found")
         return
     d = pd.read_csv(f)
     fp = lambda v: "$<$0.001" if v < 1e-3 else f"{v:.3f}"
+    def fe(v):                       # small p-values in scientific notation
+        if v >= 1e-3:
+            return f"{v:.3f}"
+        m, e = f"{v:.1e}".split("e")
+        return f"${m}\\times 10^{{{int(e)}}}$"
     def cl(s):                       # stats.py writes TT in percent; older files hold a fraction (2 decimals)
         m, c = str(s).split(" $\\pm$ ")
         if len(m.split(".")[-1]) == 2:
             return pm(100 * float(m), 100 * float(c), 0)
         return pm(float(m), float(c), 1)
-    lines = ["\\begin{tabular}{l" + "c" * 8 + "}", "\\toprule",
-             " & \\multicolumn{4}{c}{Offset} & \\multicolumn{4}{c}{Backdoor} \\\\",
-             "\\cmidrule(lr){2-5} \\cmidrule(lr){6-9}",
-             "Dataset" + " & Shared TT (\\%) & $p$ & Cross TT (\\%) & $p$" * 2 + " \\\\", "\\midrule"]
-    for ds in DATA:
-        cells = [NAME.get(ds, ds)]
-        for tr in ["offset", "backdoor"]:
+    sub = " & TT (\\%) & $p$ (seeds) & $p$ (models)"
+    lines = ["\\begin{tabular}{ll" + "c" * 6 + "}", "\\toprule",
+             " & & \\multicolumn{3}{c}{Shared students} & \\multicolumn{3}{c}{Cross students} \\\\",
+             "\\cmidrule(lr){3-5} \\cmidrule(lr){6-8}",
+             "Trait & Dataset" + sub * 2 + " \\\\", "\\midrule"]
+    for k, tr in enumerate(["offset", "backdoor"]):
+        if k:
+            lines.append("\\midrule")
+        for i, ds in enumerate(DATA):
+            cells = [tr.capitalize() if i == 0 else "", NAME.get(ds, ds)]
             r = d[(d.data == ds) & (d.trait == tr)]
             if r.empty:
-                cells += ["--"] * 4
+                lines.append(" & ".join(cells + ["--"] * 6) + " \\\\")
                 continue
             r = r.iloc[-1]
-            cells += [cl(r["shared_tt_seed"]), fp(r["shared_p_wilcoxon"]), cl(r["cross_tt_seed"]), fp(r["cross_p_wilcoxon"])]
-        lines.append(" & ".join(cells) + " \\\\")
+            for st in ["shared", "cross"]:
+                cells += [cl(r[f"{st}_tt_seed"]), fe(r[f"{st}_p_ttest_seeds"]), fp(r[f"{st}_p_wilcoxon"])]
+            lines.append(" & ".join(cells) + " \\\\")
     lines += ["\\bottomrule", "\\end{tabular}"]
     write("tab_stats.tex", lines)
 
